@@ -23,7 +23,12 @@ function readAuthCookie(req) {
   const cookies = String(req.headers.cookie || "").split(";");
   for (const cookie of cookies) {
     const [name, ...parts] = cookie.trim().split("=");
-    if (name === "__Host-snapup_session" || name === "snapup_session") return decodeURIComponent(parts.join("="));
+    if (name !== "__Host-snapup_session" && name !== "snapup_session") continue;
+    try {
+      return decodeURIComponent(parts.join("="));
+    } catch (_error) {
+      return "";
+    }
   }
   return "";
 }
