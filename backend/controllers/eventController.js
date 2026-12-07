@@ -1618,9 +1618,30 @@ function handleEventHighlightsError(res, error) {
   });
 }
 
-async function buildEventHighlightsResponse(event, { ownerPreview = false } = {}) {
+async function getHighlightsSharingStatus(event) {
+  if (event.admin_suspended === true) return "EVENT_ADMIN_SUSPENDED";
+  if (event.is_event_active !== false) return "HIGHLIGHTS_NOT_PUBLIC";
+
+  const { data: settings, error } = await supabase
+    .from("event_settings")
+    .select("allow_gallery_view")
+    .eq("event_id", event.event_id)
+    .maybeSingle();
+
+  if (error) {
+    throw new EventHighlightsError(
+      "Highlights access could not be checked.",
+      "HIGHLIGHTS_ACCESS_CHECK_FAILED",
+      500,
+    );
+  }
+
+  return settings?.allow_gallery_view === true ? null : "HIGHLIGHTS_GALLERY_DISABLED";
+}
+
+async function buildEventHighlightsResponse(event, sharingStatus, { ownerPreview = false } = {}) {
   const highlights = await loadEventHighlightsData(supabase, event);
-  const isPublic = event.is_event_active === false;
+  const isPublic = sharingStatus === null;
 
   return {
     ...highlights,
@@ -1628,6 +1649,7 @@ async function buildEventHighlightsResponse(event, { ownerPreview = false } = {}
       owner_preview: ownerPreview,
       is_public: isPublic,
       shareable: isPublic,
+      sharing_status: sharingStatus,
       event_code: event.event_code,
     },
   };
@@ -1669,7 +1691,8 @@ async function getOwnedEventHighlights(req, res) {
       );
     }
 
-    const payload = await buildEventHighlightsResponse(event, {
+    const sharingStatus = await getHighlightsSharingStatus(event);
+    const payload = await buildEventHighlightsResponse(event, sharingStatus, {
       ownerPreview: true,
     });
 
@@ -1777,23 +1800,17 @@ async function getPublicEventHighlights(req, res) {
       );
     }
 
-    if (event.admin_suspended === true) {
-      throw new EventHighlightsError(
-        "This event is temporarily unavailable.",
-        "EVENT_ADMIN_SUSPENDED",
-        403,
-      );
+    const sharingStatus = await getHighlightsSharingStatus(event);
+    if (sharingStatus) {
+      const messages = {
+        EVENT_ADMIN_SUSPENDED: "This event is temporarily unavailable.",
+        HIGHLIGHTS_NOT_PUBLIC: "Event Highlights becomes shareable after the event is ended.",
+        HIGHLIGHTS_GALLERY_DISABLED: "Gallery access is disabled by the event admin.",
+      };
+      throw new EventHighlightsError(messages[sharingStatus], sharingStatus, 403);
     }
 
-    if (event.is_event_active !== false) {
-      throw new EventHighlightsError(
-        "Event Highlights becomes shareable after the event is ended.",
-        "HIGHLIGHTS_NOT_PUBLIC",
-        403,
-      );
-    }
-
-    const payload = await buildEventHighlightsResponse(event);
+    const payload = await buildEventHighlightsResponse(event, sharingStatus);
     return res.status(200).json({ success: true, ...payload });
   } catch (error) {
     return handleEventHighlightsError(res, error);

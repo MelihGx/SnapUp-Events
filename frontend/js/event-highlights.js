@@ -243,6 +243,9 @@ function renderHighlights(data) {
     Boolean(access.is_public),
   );
   highlightsPreviewNotice.hidden = !access.owner_preview || access.is_public;
+  document.getElementById("highlightsPreviewHint").hidden = Boolean(
+    access.sharing_status && access.sharing_status !== "HIGHLIGHTS_NOT_PUBLIC",
+  );
 
   participantsCount.textContent = String(summary.participants_count || 0);
   photosCount.textContent = String(summary.photos_count || 0);
@@ -255,7 +258,9 @@ function renderHighlights(data) {
   shareHighlightsButton.disabled = !access.shareable;
   shareHighlightsText.textContent = access.shareable
     ? t("Share Highlights")
-    : t("Share after event ends");
+    : t(access.sharing_status && access.sharing_status !== "HIGHLIGHTS_NOT_PUBLIC"
+      ? "PRIVATE PREVIEW"
+      : "Share after event ends");
 
   if (access.owner_preview && eventId) {
     const detailUrl = new URL("event-detail.html", window.location.href);
