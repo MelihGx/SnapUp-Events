@@ -1254,7 +1254,7 @@ const updateEventSettings = async (req, res) => {
 
     const { data: event, error: eventError } = await supabase
       .from("event")
-      .select("event_id, user_id")
+      .select("event_id, user_id, admin_suspended")
       .eq("event_id", eventId)
       .eq("user_id", userId)
       .maybeSingle();
