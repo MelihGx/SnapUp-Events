@@ -120,11 +120,23 @@ async function deleteObject(bucket, key) {
 async function deleteMediaAssets({ originalKey, displayKey, posterKey = null }) {
   const buckets = getR2Buckets();
 
-  await Promise.allSettled([
-    originalKey ? deleteObject(buckets.originals, originalKey) : null,
-    displayKey ? deleteObject(buckets.display, displayKey) : null,
-    posterKey ? deleteObject(buckets.display, posterKey) : null,
-  ]);
+  const assets = [
+    { variant: "original", bucket: buckets.originals, key: originalKey },
+    { variant: "display", bucket: buckets.display, key: displayKey },
+    { variant: "poster", bucket: buckets.display, key: posterKey },
+  ];
+  const results = await Promise.allSettled(
+    assets.map(({ bucket, key }) => deleteObject(bucket, key)),
+  );
+
+  results.forEach((result, index) => {
+    if (result.status === "rejected") {
+      console.error("R2 media asset deletion failed", {
+        variant: assets[index].variant,
+        code: result.reason?.name || "UnknownError",
+      });
+    }
+  });
 }
 
 async function deleteImagePair({ originalKey, displayKey, posterKey = null }) {
