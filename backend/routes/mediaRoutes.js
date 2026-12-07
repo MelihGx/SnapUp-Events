@@ -573,37 +573,25 @@ function getCloudinaryPublicId(mediaUrl) {
   }
 }
 
-async function getOwnedMedia(mediaId, userId) {
-  const { data: media, error: mediaError } = await supabase
-    .from("media")
-    .select("media_id, event_id, media_url, media_status, storage_provider, r2_original_key, r2_display_key, r2_poster_key")
-    .eq("media_id", mediaId)
-    .maybeSingle();
+async function moderateOwnedMedia({ userId, mediaId = null, eventId = null, action }) {
+  const { data, error } = await supabase.rpc("moderate_owned_media", {
+    p_user_id: userId,
+    p_media_id: mediaId,
+    p_event_id: eventId,
+    p_action: action,
+  });
 
-  if (mediaError) {
-    throw createHttpError(mediaError.message, 500);
+  if (!error) return data;
+  if (error.code === "42501") {
+    throw createHttpError("You do not have permission for this media operation.", 403);
   }
-
-  if (!media) {
+  if (error.code === "P0002") {
     throw createHttpError("Media not found.", 404);
   }
-
-  const { data: event, error: eventError } = await supabase
-    .from("event")
-    .select("event_id, user_id")
-    .eq("event_id", media.event_id)
-    .eq("user_id", userId)
-    .maybeSingle();
-
-  if (eventError) {
-    throw createHttpError(eventError.message, 500);
+  if (error.code === "22P02") {
+    throw createHttpError("Invalid event or media ID.", 400);
   }
-
-  if (!event) {
-    throw createHttpError("You do not have permission for this media.", 403);
-  }
-
-  return media;
+  throw createHttpError("Media operation could not be completed.", 500);
 }
 
 router.post(
@@ -1443,52 +1431,16 @@ router.put(
         });
       }
 
-      const { data: event, error: eventError } = await supabase
-        .from("event")
-        .select("event_id, user_id")
-        .eq("event_id", eventId)
-        .eq("user_id", userId)
-        .maybeSingle();
-
-      if (eventError) {
-        return res.status(500).json({
-          success: false,
-          message: "Event ownership could not be checked.",
-          error: eventError.message,
-        });
-      }
-
-      if (!event) {
-        return res.status(403).json({
-          success: false,
-          message: "You do not have permission for this event.",
-        });
-      }
-
-      const imageTypeId = await getMediaTypeId("image");
-
-      const { data, error } = await supabase
-        .from("media")
-        .update({
-          media_status: "approved",
-        })
-        .eq("event_id", eventId)
-        .eq("media_type_id", imageTypeId)
-        .neq("media_status", "approved")
-        .select("media_id");
-
-      if (error) {
-        return res.status(500).json({
-          success: false,
-          message: "Photos could not be approved.",
-          error: error.message,
-        });
-      }
+      const { approved_count: approvedCount } = await moderateOwnedMedia({
+        userId,
+        eventId,
+        action: "approve_images",
+      });
 
       return res.status(200).json({
         success: true,
-        message: `${data.length} photo(s) approved successfully.`,
-        approved_count: data.length,
+        message: `${approvedCount} photo(s) approved successfully.`,
+        approved_count: approvedCount,
       });
     } catch (error) {
       return res.status(error.statusCode || 500).json({
@@ -1515,29 +1467,12 @@ router.put("/:mediaId/status", authMiddleware, async (req, res) => {
       });
     }
 
-    await getOwnedMedia(mediaId, userId);
-
-    const { data, error } = await supabase
-      .from("media")
-      .update({
-        media_status,
-      })
-      .eq("media_id", mediaId)
-      .select()
-      .single();
-
-    if (error) {
-      return res.status(500).json({
-        success: false,
-        message: "Media status could not be updated.",
-        error: error.message,
-      });
-    }
+    const media = await moderateOwnedMedia({ userId, mediaId, action: media_status });
 
     return res.status(200).json({
       success: true,
       message: "Media status updated successfully.",
-      media: data,
+      media,
     });
   } catch (error) {
     return res.status(error.statusCode || 500).json({
@@ -1553,20 +1488,7 @@ router.delete("/:mediaId", authMiddleware, async (req, res) => {
     const userId = req.user.user_id;
     const { mediaId } = req.params;
 
-    const media = await getOwnedMedia(mediaId, userId);
-
-    const { error } = await supabase
-      .from("media")
-      .delete()
-      .eq("media_id", mediaId);
-
-    if (error) {
-      return res.status(500).json({
-        success: false,
-        message: "Media could not be deleted.",
-        error: error.message,
-      });
-    }
+    const media = await moderateOwnedMedia({ userId, mediaId, action: "delete" });
 
     if (
       media.storage_provider === STORAGE_PROVIDERS.R2 &&

@@ -238,6 +238,65 @@ module.exports = async function videoWorkerScenarios({ t, sql, connect, workerCo
       assert.equal(await consumed(),100); assert.equal(await count("media"),1); assert.equal(await sql(`select state from public.upload_quota_reservations where reservation_id='${reservation}'`),"reserved");
     } finally { await Promise.all([gateSession.close(),publisher.close(),uploader.close()]); await Promise.allSettled([pub,upload].filter(Boolean)); }
   });
+  await t.test("PATCH 9 moderation, admission, quota and video publication share the event lock safely", async () => {
+    await reset();
+    const ownerId = crypto.randomUUID();
+    await sql(`
+      alter table public.event add column user_id uuid;
+      create table public.media_type(media_type_id integer primary key, media_type text);
+      insert into public.media_type values (1, 'image'), (2, 'video');
+      update public.event set user_id = '${ownerId}' where event_id = '${event}';
+    `);
+    const filename = "2026-12-07-atomic-media-moderation.sql";
+    const migrations = path.join(__dirname, "../../database");
+    await sql(await fs.readFile(path.join(migrations, filename), "utf8"));
+    const moderator = connect();
+    const publisher = connect();
+    let published, reserved;
+    try {
+      await queue();
+      const job = await claim();
+      const owner = "c".repeat(64), lease = crypto.randomUUID();
+      const id = crypto.randomUUID(), asset = crypto.randomUUID();
+      const prefix = `events/${event}/media/${asset}`;
+      await moderator.query(`begin; select public.moderate_owned_media('${ownerId}', null, '${event}', 'approve_images')`);
+      // Admission must finish even while moderation holds the event row.
+      await call("acquire_upload_admission", { lease, owner, event, guest });
+      const pid = Number(await publisher.query("select pg_backend_pid()"));
+      published = publisher.query(statement("publish_video_job", { ...own(job), p_media: media(job) }));
+      published.catch(() => {});
+      const deadline = Date.now() + 3000;
+      let waiting = false;
+      while (Date.now() < deadline && !waiting) {
+        waiting = (await sql(`select cardinality(pg_blocking_pids(${pid})) > 0`)) === "t";
+      }
+      assert.equal(waiting, true);
+      reserved = call("reserve_upload_quota", {
+        id, lease, owner, event, guest, key: crypto.randomUUID(), fingerprint: "b".repeat(64),
+        bytes: 10, count: 1,
+        assets: [{ kind: "image", asset_id: asset, bytes: 10, original_key: `${prefix}/original.png`,
+          display_key: `${prefix}/display.webp`, poster_key: null }],
+      });
+      reserved.catch(() => {});
+      await moderator.query("commit");
+      const [publication, reservation] = await Promise.all([published, reserved]);
+      assert.equal(JSON.parse(publication).state, "committed");
+      assert.equal(reservation.state, "reserved");
+      assert.equal(await consumed(), 100);
+      assert.equal(await count("media"), 1);
+      const before = await sql("select to_jsonb(m)::text from public.media m");
+      const rollback = await fs.readFile(path.join(migrations, "rollback", filename), "utf8");
+      await sql(rollback);
+      await sql(rollback);
+      assert.equal(await sql("select to_regprocedure('public.moderate_owned_media(uuid,uuid,uuid,text)') is null"), "t");
+      assert.equal(await sql("select to_jsonb(m)::text from public.media m"), before);
+    } finally {
+      await Promise.all([moderator.close(), publisher.close()]);
+      await Promise.allSettled([published, reserved].filter(Boolean));
+      await sql("drop function if exists public.moderate_owned_media(uuid,uuid,uuid,text); drop table public.media_type; alter table public.event drop column user_id");
+    }
+  });
+
   await t.test("PATCH 7 reconciliation protects abandoned/failed attempt keys and rejects uncertain attempt reads", async () => {
     await reset(); const id = await queue(); const a = await claim(); await expire(id); const b = await claim();
     await call("fail_video_job", { ...own(b), p_code: "failed" });

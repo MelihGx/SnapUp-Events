@@ -73,7 +73,7 @@ test("PATCH 2 real PostgreSQL admission and HTTP lifecycle", { skip: !bin, timeo
   async function rejected(promise, scope) { await assert.rejects(promise, (error) => error.statusCode === 429 && error.scope === scope && error.retryAfter > 0); }
   try {
     await exec(exe("initdb"), ["-D", dataDir, "-U", user, "-A", "trust", "--no-locale", "--encoding=UTF8", "--no-sync"], options);
-    await exec(exe("pg_ctl"), ["-D", dataDir, "-l", path.join(root, "postgres.log"), "-w", "-t", "20", "-o", `-h 127.0.0.1 -p ${port} -c max_connections=60`, "start"], options);
+    await exec(exe("pg_ctl"), ["-D", dataDir, "-l", path.join(root, "postgres.log"), "-w", "-t", "20", "-o", `-h 127.0.0.1 -p ${port} -c max_connections=60 -c unix_socket_directories=`, "start"], options);
     started = true;
     await sql("create role anon; create role authenticated; create role service_role;");
     const migration = await fs.readFile(path.join(__dirname, "../database/2026-10-21-upload-admission.sql"), "utf8");
@@ -267,6 +267,7 @@ test("PATCH 2 real PostgreSQL admission and HTTP lifecycle", { skip: !bin, timeo
       failHandler = false;
       await request({ abort: true }); await settled();
     });
+    await require("./fixtures/mediaModerationScenarios")({ t, sql, connect });
     if (process.env.PATCH3_QUOTA_TESTS === "1") {
       await require("./fixtures/uploadQuotaScenarios")({ t, sql, root, connect });
       await require("./fixtures/videoWorkerScenarios")({ t, sql, connect, workerConnection, testEnv: env });
