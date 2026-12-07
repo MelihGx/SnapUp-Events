@@ -14,6 +14,7 @@ const {
 const PAGE_WIDTH = 1080;
 const PAGE_HEIGHT = 607.5;
 const IMAGE_TIMEOUT_MS = 15_000;
+const MAX_IMAGE_REDIRECTS = 3;
 const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES = 160 * 1024 * 1024;
 const MAX_PDF_IMAGES = 100;
@@ -231,19 +232,30 @@ async function downloadImage(imageUrl, fetchImpl = globalThis.fetch) {
   }
 
   const transformedUrl = getCloudinaryJpgUrl(imageUrl);
-  const parsedUrl = assertAllowedMediaUrl(transformedUrl);
+  let parsedUrl = assertAllowedMediaUrl(transformedUrl);
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), IMAGE_TIMEOUT_MS);
 
   try {
-    const response = await fetchImpl(parsedUrl, {
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        Accept: "image/jpeg,image/png,image/webp,image/*;q=0.8",
-      },
-    });
+    let response;
+    for (let redirects = 0; ; redirects += 1) {
+      response = await fetchImpl(parsedUrl, {
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          Accept: "image/jpeg,image/png,image/webp,image/*;q=0.8",
+        },
+      });
+
+      const location = response.headers.get("location");
+      if (![301, 302, 303, 307, 308].includes(response.status) || !location) break;
+      await response.body?.cancel();
+      if (redirects >= MAX_IMAGE_REDIRECTS) {
+        throw new Error("Image storage returned too many redirects.");
+      }
+      parsedUrl = assertAllowedMediaUrl(new URL(location, parsedUrl));
+    }
 
     if (!response.ok) {
       throw new Error(`Image request failed with status ${response.status}.`);
@@ -265,15 +277,22 @@ async function downloadImage(imageUrl, fetchImpl = globalThis.fetch) {
       throw new Error("Image is larger than the PDF download limit.");
     }
 
-    const buffer = Buffer.from(await response.arrayBuffer());
+    const chunks = [];
+    let bytes = 0;
+    if (!response.body) throw new Error("Image response has no body.");
 
-    if (buffer.length > MAX_IMAGE_BYTES) {
-      throw new Error("Image is larger than the PDF download limit.");
+    for await (const chunk of response.body) {
+      bytes += chunk.byteLength;
+      if (bytes > MAX_IMAGE_BYTES) {
+        throw new Error("Image is larger than the PDF download limit.");
+      }
+      chunks.push(chunk);
     }
 
-    return normalizeAndValidatePdfImage(buffer);
+    return normalizeAndValidatePdfImage(Buffer.concat(chunks, bytes));
   } finally {
     clearTimeout(timeout);
+    controller.abort();
   }
 }
 
