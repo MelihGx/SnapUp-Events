@@ -1,14 +1,44 @@
-﻿{
+{
   "version": 1,
   "production": {
-    "frontendOrigins": ["https://snapupevents.com", "https://www.snapupevents.com", "https://snapup-events.pages.dev", "https://snapup-events.netlify.app"],
+    "frontendOrigins": [
+      "https://snapupevents.com",
+      "https://www.snapupevents.com",
+      "https://snapup-events.pages.dev",
+      "https://snapup-events.netlify.app"
+    ],
     "apiOrigin": "https://snapup-events-api.onrender.com",
-    "additionalApiOrigins": ["https://api.snapupevents.com"],
-    "mediaOrigins": ["https://media.snapupevents.com", "https://res.cloudinary.com"],
-    "supabaseProjectRef": null,
-    "r2AccountId": null,
-    "r2Buckets": null,
-    "renderServiceIds": []
+    "additionalApiOrigins": [
+      "https://api.snapupevents.com"
+    ],
+    "mediaOrigins": [
+      "https://media.snapupevents.com",
+      "https://res.cloudinary.com"
+    ],
+    "supabaseProjectRef": "bnbhovmuwztpczltnhkr",
+    "r2AccountId": "27f65d5154e6f1888b4aa00f6ac517f7",
+    "r2Buckets": [
+      "snapup-originals",
+      "snapup-display"
+    ],
+    "renderServiceIds": [
+      "srv-d8otbe4vikkc73914srg"
+    ]
   },
-  "staging": null
+  "staging": {
+    "frontendOrigins": [
+      "https://snapup-events-staging.pages.dev"
+    ],
+    "apiOrigin": "https://snapup-events-api-staging.onrender.com",
+    "mediaOrigin": "https://pub-2ecf0f8880ee446d82cbe4f3f46fcc98.r2.dev",
+    "supabaseProjectRef": "dphfvonqiyyatavhtbui",
+    "r2AccountId": "9b1f77c9f7ab4f9bd7a72aa0c59565f3",
+    "r2Buckets": [
+      "snapup-staging-originals",
+      "snapup-staging-display"
+    ],
+    "renderServiceIds": [
+      "srv-dc1iapc9v7es738khcvg"
+    ]
+  }
 }

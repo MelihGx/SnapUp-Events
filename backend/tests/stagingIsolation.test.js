@@ -63,13 +63,14 @@ test("8A endpoint spoofing, wrong credentials and insecure staging cookies are r
  }
 });
 test("8A missing/inconsistent policy refuses staging; trusted service identity prevents missing APP_ENV fallback",()=>{
- const {env,policy}=fixture();assert.throws(()=>assertSafeEnvironment(env,readPolicy()));
+ const {env,policy}=fixture();assert.throws(()=>assertSafeEnvironment(env,{...readPolicy(),staging:null}),/STAGING_POLICY_INCOMPLETE/);
  const absent={...env};delete absent.APP_ENV; assert.throws(()=>assertSafeEnvironment(absent,policy),/SELECTION_REQUIRED/);
  const corrupt=structuredClone(policy);corrupt.staging.supabaseProjectRef=corrupt.production.supabaseProjectRef;assert.throws(()=>assertSafeEnvironment(env,corrupt));
 });
 test("8A existing production/development backend remains compatible with unconfigured staging",()=>{
- for(const env of [{NODE_ENV:"production"},{NODE_ENV:"development"},{}])assert.doesNotThrow(()=>assertSafeEnvironment(env,readPolicy()));
- const allow=createOriginValidator({NODE_ENV:"production"},readPolicy());assert.equal(allow("https://snapupevents.com"),true);assert.equal(allow("http://localhost:3000"),false);
+ const incomplete={...readPolicy(),staging:null};
+ for(const env of [{NODE_ENV:"production"},{NODE_ENV:"development"},{}])assert.doesNotThrow(()=>assertSafeEnvironment(env,incomplete));
+ const allow=createOriginValidator({NODE_ENV:"production"},incomplete);assert.equal(allow("https://snapupevents.com"),true);assert.equal(allow("http://localhost:3000"),false);
 });
 test("8A staging CORS is exact, HTTPS-only and uses unchanged secure cookie semantics",()=>{
  const {env,policy}=fixture(),allow=createOriginValidator(env,policy);
@@ -82,7 +83,7 @@ test("8A invalid staging startup fails before route clients, HTTP listen or work
  const modulePath=require.resolve("../index"),old=Module._load;delete require.cache[modulePath];let reached=0;
  try {Module._load=function(name,parent,isMain){
   if(parent?.filename===modulePath && name==="dotenv")return{config(){}};
-  if(parent?.filename===modulePath && name==="./config/environmentSafety")return{assertSafeEnvironment(){const {env}=fixture();return assertSafeEnvironment(env,readPolicy());}};
+  if(parent?.filename===modulePath && name==="./config/environmentSafety")return{assertSafeEnvironment(){const {env}=fixture();return assertSafeEnvironment(env,{...readPolicy(),staging:null});}};
   if(parent?.filename===modulePath && (name.startsWith("./routes/")||name.includes("videoProcessingQueueService"))){reached++;throw new Error("unsafe route/worker load");}
   return old.call(this,name,parent,isMain);
  };assert.throws(()=>require(modulePath),/STAGING_POLICY_INCOMPLETE/);assert.equal(reached,0);}
@@ -119,7 +120,7 @@ test("8A production CSP stays byte-identical; staging artifact replaces only tar
  }}finally{for(const dir of dirs){assert.equal(path.dirname(dir),path.join(root,"artifacts"));assert.ok(path.basename(dir).startsWith("test-"));fs.rmSync(dir,{recursive:true,force:true});}}
 });
 test("8A staging build refuses missing targets without creating an artifact",()=>{
- const {buildFrontend}=require("../../scripts/build-frontend.cjs");assert.throws(()=>buildFrontend({mode:"staging",policy:readPolicy()}),/STAGING_POLICY_INCOMPLETE/);
+ const {buildFrontend}=require("../../scripts/build-frontend.cjs");assert.throws(()=>buildFrontend({mode:"staging",policy:{...readPolicy(),staging:null}}),/STAGING_POLICY_INCOMPLETE/);
 });
 
 test("8A valid staging SDK wiring uses approved endpoints without sending any request",()=>{
